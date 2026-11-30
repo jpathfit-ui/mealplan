@@ -393,6 +393,11 @@ button.b:disabled{opacity:.4}
 html,body,body *{touch-action:manipulation}
 input,select,textarea,#modal textarea,.mrow input,.mrow select,.fsum select,.portion select{font-size:16px!important}
 .msize{display:grid;grid-template-columns:1fr 70px auto 120px;gap:8px;align-items:center;margin:6px 0}.msize input{width:100%}.msize b{text-align:right;font-size:14px}
+.bn.slim{padding:6px 6px 6px 14px;border-radius:99px;gap:8px}
+.bn.slim .bn-m b{font-size:15px}.bn.slim .bn-m small{font-size:11px}
+.bn.slim .bn-a button{padding:6px 12px;font-size:13px}.bn.slim .bn-a .bn-x{font-size:22px;padding:2px 8px}
+.cmt{width:100%;margin-top:12px}
+.cmt-done{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:14px;font-weight:600;color:var(--good)}
 </style>
 </head>
 <body>
@@ -407,7 +412,7 @@ input,select,textarea,#modal textarea,.mrow input,.mrow select,.fsum select,.por
 <script>
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
-const BUILD = '2026-11-30.4';
+const BUILD = '2026-11-30.5';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
@@ -1127,8 +1132,8 @@ setTimeout(checkUpdate, 1500);
 function closeBanner(){ const b = $('#banner'); if(b) b.innerHTML = ''; clearTimeout(banner.t); }
 function banner(note){
   const L = groceryLines(), P = S.plan;
-  $('#banner').innerHTML = `<div class="bn" role="status"><div class="bn-i">✓</div><div class="bn-m"><b>Plan generated</b><span>Shopping list updated: ${money(L.total)} for ${P.days} day${P.days === 1 ? '' : 's'}</span>${note ? `<small>${esc(note)}</small>` : ''}</div><div class="bn-a"><button data-act="commit">Commit</button><button data-act="bnlist">View list</button><button class="bn-x" data-act="bnclose" aria-label="Dismiss">×</button></div></div>`;
-  clearTimeout(banner.t); banner.t = setTimeout(closeBanner, 9000);
+  $('#banner').innerHTML = `<div class="bn slim" role="status"><div class="bn-m"><b>✓ Plan generated</b>${note ? `<small>${esc(note)}</small>` : ''}</div><div class="bn-a"><button data-act="bnlist">List · ${money(L.total)}</button><button class="bn-x" data-act="bnclose" aria-label="Dismiss">×</button></div></div>`;
+  clearTimeout(banner.t); banner.t = setTimeout(closeBanner, note ? 7000 : 3500);
 }
 function toast(t){
   const el = $('#toast'); el.innerHTML = `<div class="toast">${esc(t)}</div>`;
@@ -1158,6 +1163,11 @@ function macroBar(label, v, t, color){
   return `<div class="mb"><div class="mbh"><span>${label}</span><span><b>${Math.round(v)}</b> / ${Math.round(t)} g</span></div><div class="mbt"><i style="width:${pct.toFixed(0)}%;background:${color}"></i></div></div>`;
 }
 
+function commitRow(){
+  const at = committedAt();
+  return at.length ? `<div class="cmt-done"><span>✓ In your log as week ${at.join(', ')}</span><button class="lnk" data-act="seeweeks">View</button></div>`
+    : `<button class="b cmt" data-act="commit">Commit as week ${nextOpenWeek() + 1}</button>`;
+}
 function vPlan(){
   const st = S.settings;
   let h = `<div class="card panel"><h2>Quick setup</h2>
@@ -1176,9 +1186,8 @@ function vPlan(){
   { const av = planAvoided(); if(av.length) h += `<div class="warn"><b>Your plan has foods on your avoid list:</b> ${esc(av.join(', '))}. Generate a new plan to remove them.</div>`; }
   h += `<div class="card panel"><div class="ringrow">${ringSVG(a.k, st.kcal)}<div class="macros">
     ${macroBar('Protein', a.p, tp, 'var(--acc)')}${macroBar('Carbs', a.c, tc, 'var(--ochre)')}${macroBar('Fat', a.f, tf, 'var(--terra)')}</div></div>
-    <div class="sumline"><span>${P.days}-day plan${P.rotate>1?`, ${P.rotate} rotating menus`:P.days>1?', same meals daily':''}</span><span>Est. total <b>${money(L.total)}</b></span></div></div>`;
+    <div class="sumline"><span>${P.days}-day plan${P.rotate>1?`, ${P.rotate} rotating menus`:P.days>1?', same meals daily':''}</span><span>Est. total <b>${money(L.total)}</b></span></div>${commitRow()}</div>`;
   { const wn = warnings(); if(wn.length) h += `<details class="pnotes"><summary>Plan notes (${wn.length})</summary>${wn.map(w => `<p>${esc(w)}</p>`).join('')}</details>`; }
-  { const at = committedAt(), nx = nextOpenWeek() + 1; h += `<div class="card"><h2>${at.length ? 'Committed' : 'Happy with this plan?'}</h2><div class="mut">${at.length ? 'In your log as week ' + at.join(', ') + '.' : 'Committing adds it to your log after your last planned week.'}</div><div class="row" style="margin-top:12px">${at.length ? '<button class="g" data-act="seeweeks">See meal weeks</button>' : `<button class="b" style="flex:1" data-act="commit">Commit as week ${nx}</button>`}</div></div>`; }
   { const rcn = rcCounts(); h += `<div class="card"><h2>Recipes</h2><div class="mut">Set a style on each meal if you like, then one tap writes a recipe for every meal in the plan, using your allergies, equipment and pantry.</div>
      <div class="row" style="margin-top:12px"><button class="b" style="flex:1" data-act="rcopen">Get my recipes</button><button class="g" data-act="rppaste">Paste recipes</button></div>
      <div class="mut" style="margin-top:8px">${rcn.have} of ${rcn.n} meals have a recipe saved.</div></div>`; }
