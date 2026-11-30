@@ -392,6 +392,7 @@ main{padding-bottom:190px}
 button.b:disabled{opacity:.4}
 html,body,body *{touch-action:manipulation}
 input,select,textarea,#modal textarea,.mrow input,.mrow select,.fsum select,.portion select{font-size:16px!important}
+.msize{display:grid;grid-template-columns:1fr 70px auto 120px;gap:8px;align-items:center;margin:6px 0}.msize input{width:100%}.msize b{text-align:right;font-size:14px}
 </style>
 </head>
 <body>
@@ -406,7 +407,7 @@ input,select,textarea,#modal textarea,.mrow input,.mrow select,.fsum select,.por
 <script>
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
-const BUILD = '2026-11-30.3';
+const BUILD = '2026-11-30.4';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
@@ -701,6 +702,23 @@ function bnd(f, boost){
   if(boost) lo = Math.min(hi, Math.max(lo, Math.round((lo*hi)**.5 * 1.5)));
   return [lo, hi];
 }
+/* realistic portion ceilings: cheese, spreads and fillings stay in proportion to the bread they go with */
+const isBready = f => /muffin|bagel|bread|tortilla|\bbun\b|\broll\b|wrap|pita|naan/i.test(f.name);
+const isCheese = f => /cheese|cheddar|mozzarella|swiss|gouda|provolone|brie|feta|parmesan|jack|havarti/i.test(f.name) && !/cottage|ricotta|cream cheese|cake/i.test(f.name);
+const isEgg = f => /\beggs?\b/i.test(f.name) && !/white|eggplant|noodle/i.test(f.name);
+function portionCaps(items, g){
+  const bread = items.reduce((n, f, i) => isBready(f) ? n + g[i] / ((f.unit && f.unit.g) || 55) * (/slice/i.test((f.unit || {}).label || '') || /bread/i.test(f.name) ? .5 : 1) : n, 0);
+  const hasBread = items.some(isBready), sides = Math.max(1, bread);
+  return items.map(f => {
+    if(isCheese(f)) return hasBread ? Math.min(60, 30 * sides) : 45;
+    if(/cream cheese|peanut butter|almond butter|mayo|nutella|jam|honey/i.test(f.name)) return 32;
+    if(/^butter|margarine|\boil\b/i.test(f.name)) return 15;
+    if(hasBread && isEgg(f)) return Math.max(2, Math.floor(2 * sides)) * ((f.unit && f.unit.g) || 50);
+    if(hasBread && /deli|sliced|ham|bacon|sausage/i.test(f.name)) return 90 * sides;
+    return Infinity;
+  });
+}
+const portionExcess = (items, g) => portionCaps(items, g).reduce((s, c, i) => s + (g[i] > c ? (g[i] - c) / c : 0), 0);
 function optimize(items, T, boostId){
   const bset = new Set([].concat(boostId || []));
   const b = items.map(f => bnd(f, bset.has(f.id)));
@@ -709,7 +727,7 @@ function optimize(items, T, boostId){
   const ev = g => {
     let k=0,p=0,c=0,f=0;
     items.forEach((it,i) => { const m=g[i]/100; k+=it.k*m; p+=it.p*m; c+=it.c*m; f+=it.f*m; });
-    return 2*((k-T.k)/T.k)**2 + 1.5*((p-T.p)/Math.max(T.p,12))**2 + ((c-T.c)/Math.max(T.c,15))**2 + ((f-T.f)/Math.max(T.f,6))**2;
+    return mealErr({k,p,c,f}, T) + 20 * portionExcess(items, g);
   };
   let best = ev(g);
   for(const step of [40,20,10,5,2,1]){
@@ -730,6 +748,8 @@ function optimize(items, T, boostId){
   }
   // round for display: 5 g steps, fats 1 g, whole units stay exact
   const r = g.map((x,i) => un[i] ? x : items[i].cat === 'fat' ? Math.round(x) : Math.max(b[i][0] > 5 ? 5 : 1, Math.round(x/5)*5));
+  // hard stop: trim anything still over its ceiling (never below one whole unit)
+  portionCaps(items, r).forEach((c, i) => { if(r[i] > c) r[i] = un[i] ? Math.max(un[i], Math.floor(c / un[i]) * un[i]) : Math.floor(c); });
   return {g:r, err: ev(r)};
 }
 function qtyLabel(it){
@@ -758,7 +778,7 @@ function templatesFor(type, temp){
   const l2 = list.filter(t => temp === 'any' || t.temp === temp);
   return l2.length ? l2 : list;
 }
-const mealErr = (t, T) => 2*((t.k-T.k)/T.k)**2 + 1.5*((t.p-T.p)/Math.max(T.p,12))**2 + ((t.c-T.c)/Math.max(T.c,15))**2 + ((t.f-T.f)/Math.max(T.f,6))**2;
+const mealErr = (t, T) => 2*((t.k-T.k)/T.k)**2 + 1.5*((t.p-T.p)/Math.max(T.p,12))**2 + ((t.c-T.c)/Math.max(T.c,15))**2 + ((t.f-T.f)/Math.max(T.f,6))**2 + (T.max && t.k > T.max ? 40*((t.k-T.max)/T.max) + 1 : 0);
 const comboById = id => (S.combos || []).find(c => c.id === id);
 function comboOptions(c, slot, opt){
   const out = [];
@@ -801,6 +821,7 @@ function comboCands(slot, T, opt, recent, temp, lo, hi, forces){
         const base = uniq.map(f => { const k = c.slots.findIndex(s2 => s2.ids.includes(f.id)); return c.ratio[k] || 100; });
         const k0 = totals(uniq, base).k || 1, sc = Math.max(.4, Math.min(2.5, T.k / k0));
         g = base.map((x, i) => { const f = uniq[i], v = Math.max(5, Math.round(x * sc / 5) * 5); return f.mode === 'units' && f.unit ? Math.max(f.unit.g, Math.round(v / f.unit.g) * f.unit.g) : v; });
+        if(c.src !== 'saved') portionCaps(uniq, g).forEach((cap, i) => { const u = uniq[i].mode === 'units' && uniq[i].unit ? uniq[i].unit.g : 0; if(g[i] > cap) g[i] = u ? Math.max(u, Math.floor(cap / u) * u) : Math.floor(cap); });
         tt = totals(uniq, g); score = mealErr(tt, T);
       } else { const o = optimize(uniq, T, opt.force); g = o.g; tt = totals(uniq, g); score = o.err; }
       uniq.forEach(f => { score += 0.015 * ((recent && recent[f.id]) || 0); });
@@ -840,7 +861,7 @@ function solveMeal(slot, T, pool, opt, recent){
   if(!dr.length) return solveCore(slot, T, pool, opt, recent);
   const dm = dr.reduce((t, f) => { const x = drinkMacros(f, 1); t.k += x.k; t.p += x.p; t.c += x.c; t.f += x.f; return t; }, {k:0, p:0, c:0, f:0});
   const fl = (a, b, mn) => Math.max(a * mn, a - b);
-  const m = solveCore(slot, {k:fl(T.k, dm.k, .35), p:fl(T.p, dm.p, .2), c:fl(T.c, dm.c, .2), f:fl(T.f, dm.f, .2)}, pool, opt, recent);
+  const m = solveCore(slot, {k:fl(T.k, dm.k, .35), p:fl(T.p, dm.p, .2), c:fl(T.c, dm.c, .2), f:fl(T.f, dm.f, .2), max:T.max ? Math.max(0, T.max - dm.k) : 0}, pool, opt, recent);
   if(!m) return null;
   m.drinks = dr.map(f => ({id:f.id, g:drinkServ(f)}));
   m.tot = {k:m.tot.k + dm.k, p:m.tot.p + dm.p, c:m.tot.c + dm.c, f:m.tot.f + dm.f};
@@ -849,7 +870,7 @@ function solveMeal(slot, T, pool, opt, recent){
 function solveCore(slot, T, pool, opt, recent){
   const st = S.settings;
   const temp = opt.temp || slot.temp || 'any';
-  const lo = T.k * (1 - st.mealVar/100), hi = st.ceiling ? T.k*(1+st.mealVar/200) : T.k*(1 + st.mealVar/100);
+  const lo = T.k * (1 - st.mealVar/100), hi = Math.min(T.max || Infinity, st.ceiling ? T.k*(1+st.mealVar/200) : T.k*(1 + st.mealVar/100));
   const mode = opt.combo ? 'only' : (st.assoc || 'strict');
   const force = opt.force ? foodById(opt.force) : null;
   const forces = [...new Set([...(slot.must || []).map(foodById).filter(f => f && f.on && f.mode !== 'addon' && allowed(f, slot)), ...(force ? [force] : [])])];
@@ -903,13 +924,25 @@ function solveCore(slot, T, pool, opt, recent){
   if(!cands.length) return null;
   return out(pickBest(cands), mode === 'strict');
 }
+/* each meal's share of the day, in %. Until set, it follows Big / Light / Snack */
+function mealPcts(){
+  const ms = S.settings.meals, w = ms.map(m => TYPE_W[m.type] || 1), sw = w.reduce((a,b)=>a+b,0) || 1;
+  const d = w.map(x => Math.round(x / sw * 100));
+  if(d.length) d[0] += 100 - d.reduce((a,b)=>a+b,0);
+  return ms.map((m,i) => m.pct >= 0 && m.pct !== null && m.pct !== undefined ? m.pct : d[i]);
+}
+function mealSizeHtml(){
+  const st = S.settings, pc = mealPcts(), sum = pc.reduce((a,b)=>a+b,0);
+  return `<div class="f2" style="margin-top:16px">Meal size (share of ${st.kcal} kcal)</div>` + st.meals.map((m,i) => `<div class="msize"><span>${esc(m.name)}</span><input type="number" inputmode="numeric" min="0" max="100" data-act="mpct" data-i="${i}" value="${pc[i]}" aria-label="${esc(m.name)} percent"><span>%</span><b>max ${Math.round(st.kcal * pc[i] / Math.max(100, sum))} kcal</b></div>`).join('') +
+    (sum === 100 ? '<div class="mut">Total 100%</div>' : `<div class="warn">Meal sizes add to ${sum}%. ${sum < 100 ? `${100 - sum}% of your day (${Math.round(st.kcal * (100 - sum) / 100)} kcal) is unassigned.` : 'Over 100, so they are scaled down to fit your day.'}</div>`);
+}
 function targets(){
   const st = S.settings;
   const aim = st.ceiling ? st.kcal*(1 - st.dayVar/200) : st.kcal;
-  const w = st.meals.map(m => TYPE_W[m.type] || 1), sw = w.reduce((a,b)=>a+b,0) || 1;
+  const w = mealPcts(), sw = Math.max(100, w.reduce((a,b)=>a+b,0));
   return st.meals.map((m,i) => {
     const k = aim * w[i]/sw;
-    return {k, p: k*st.pPct/100/4, c: k*st.cPct/100/4, f: k*st.fPct/100/9};
+    return {k, max: st.kcal * w[i]/sw, p: k*st.pPct/100/4, c: k*st.cPct/100/4, f: k*st.fPct/100/9};
   });
 }
 function dayWindow(){
@@ -2188,6 +2221,13 @@ function foodListText(){
   return `Give me meal recipes using the foods I have chosen below. Only use a food in the meals it is listed under.
 
 Daily target: ${st.kcal} kcal, ${st.pPct}% protein, ${st.cPct}% carbs, ${st.fPct}% fat, over ${st.meals.length} meals.
+Maximum per meal: ${mealPcts().map((v, i) => `${st.meals[i].name} ${Math.round(st.kcal * v / Math.max(100, mealPcts().reduce((a,b)=>a+b,0)))} kcal (${v}%)`).join(', ')}.
+
+Portions must be realistic, like a meal a person would actually make:
+- Keep ingredients in proportion to each other. Do not force the calories or macros with one oversized ingredient.
+- Per English muffin or bagel: at most 2 eggs and 1 oz (30 g) of cheese. Per slice of bread: about half that.
+- Cheese: at most 1.5 oz per meal without bread. Peanut or nut butter: at most 2 tbsp. Oil or butter: at most 1 tbsp.
+- If you cannot hit the target with sensible portions, come in under and say so.
 Weights in ${isOz() ? 'ounces' : 'grams'}.${(st.avoid || []).length ? '\nNever use (allergy or avoid): ' + st.avoid.join(', ') + '.' : ''}${(c.equip || []).length ? '\nMy equipment: ' + c.equip.join(', ') + '.' : ''}
 
 ${blocks}`;
@@ -2259,7 +2299,8 @@ function vSettings(){
      <select data-act="mtemp" data-i="${i}">${[['any','Any'],['hot','Hot'],['cold','Cold']].map(o=>`<option value="${o[0]}" ${m.temp===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select>
      <button class="x" data-act="mdel" data-i="${i}" aria-label="Remove meal">×</button></div>`;
   });
-  meals += `<div style="margin-top:8px"><button class="g" data-act="madd">+ Add meal</button></div><div class="mut" style="margin-top:8px">Size sets each meal's share of the day's calories. Cooking method is chosen when you tap Find a recipe.</div>`;
+  meals += `<div style="margin-top:8px"><button class="g" data-act="madd">+ Add meal</button></div><div class="mut" style="margin-top:8px">Cooking method is chosen when you tap Find a recipe.</div>`;
+  meals += mealSizeHtml();
 
   const avail = PRESET_STORES.filter(x => !st.stores.includes(x));
   const money_ = `<div class="grid2">
@@ -3176,6 +3217,8 @@ document.addEventListener('change', e => {
   if(a === 'scanfile'){ scanPhoto(el.files && el.files[0]); return; }
   if(a === 'mname'){ st.meals[+el.dataset.i].name = el.value; save(); }
   if(a === 'mtype'){ st.meals[+el.dataset.i].type = el.value; save(); }
+  if(a === 'mpct'){ const pc = mealPcts(); st.meals.forEach((m,i) => m.pct = pc[i]); st.meals[+el.dataset.i].pct = Math.max(0, Math.min(100, Math.round(parseFloat(el.value) || 0))); save(); const y = window.scrollY; render(); window.scrollTo(0, y); }
+  if(a === 'mtype'){ const y = window.scrollY; render(); window.scrollTo(0, y); }
   if(a === 'mtemp'){ st.meals[+el.dataset.i].temp = el.value; save(); }
   if(a === 'addstore'){
     if(el.value === '__other'){ showOther = true; render(); }
