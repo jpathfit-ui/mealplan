@@ -404,13 +404,13 @@ button.b:disabled{opacity:.4}
 <script>
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
-const BUILD = '2026-11-30.1';
+const BUILD = '2026-11-30.2';
 const uid = () => Math.random().toString(36).slice(2, 9);
 const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => (n < 0 ? '-$' : '$') + Math.abs(n).toFixed(2);
-const fg = g => g >= 1000 ? (g/1000).toFixed(2).replace(/\.?0+$/,'') + ' kg' : Math.round(g) + ' g';
+const fg = g => S.settings.fweight !== 'g' ? (g >= 453.6 ? Math.round(g / 453.592 * 10) / 10 + ' lb' : Math.round(g / 28.3495 * 10) / 10 + ' oz') : g >= 1000 ? (g/1000).toFixed(2).replace(/\.?0+$/,'') + ' kg' : Math.round(g) + ' g';
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 const today = () => ymd(new Date());
 const addDays = (str, n) => { const d = new Date(str + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
@@ -733,8 +733,9 @@ function optimize(items, T, boostId){
 function qtyLabel(it){
   const f = foodById(it.id);
   if(f && f.drink && f.unit){ const n = Math.round(it.g / f.unit.g * 10) / 10; return `${n} ${n === 1 ? f.unit.label : (f.unit.plural || f.unit.label + 's')} · ${it.g} ml`; }
-  if(f && f.mode === 'units' && f.unit){ const n = Math.round(it.g / f.unit.g); return `${n} ${n === 1 ? f.unit.label : (f.unit.plural || f.unit.label + 's')} · ${it.g} g`; }
-  return it.g + ' g';
+  if(f && f.mode === 'units' && f.unit){ const n = Math.round(it.g / f.unit.g); return `${n} ${n === 1 ? f.unit.label : (f.unit.plural || f.unit.label + 's')} · ${amt(it.g)}`; }
+  if(f && (f.serv || /powder|whey/i.test(f.name))){ const b = basisOf(f), n = Math.round(it.g / b.g * 4) / 4; return `${n} ${b.label}${n > 1 ? 's' : ''} · ${amt(it.g)}`; }
+  return amt(it.g);
 }
 const totals = (items, g) => items.reduce((t,it,i) => { const m=g[i]/100; t.k+=it.k*m; t.p+=it.p*m; t.c+=it.c*m; t.f+=it.f*m; return t; }, {k:0,p:0,c:0,f:0});
 
@@ -1068,7 +1069,7 @@ const SCRIPT = `function doPost(e){
 
 /* ---------- recipe prompt ---------- */
 function mealPrompt(m, o={}){
-  const items = m.items.map(it => `${foodById(it.id).name.replace(/ \((raw|dry|drained)\)/,'')} ${it.g} g${foodById(it.id).mode === 'units' ? ' (' + qtyLabel(it).split(' · ')[0] + ')' : ''}`).join(', ') + ((m.drinks || []).length ? ', plus drink: ' + m.drinks.map(d => (foodById(d.id) || {name:'drink'}).name + ' ' + d.g + ' ml').join(', ') : '');
+  const items = m.items.map(it => `${foodById(it.id).name.replace(/ \((raw|dry|drained)\)/,'')} ${amt(it.g)}${foodById(it.id).mode === 'units' ? ' (' + qtyLabel(it).split(' · ')[0] + ')' : ''}`).join(', ') + ((m.drinks || []).length ? ', plus drink: ' + m.drinks.map(d => (foodById(d.id) || {name:'drink'}).name + ' ' + d.g + ' ml').join(', ') : '');
   const addTxt = (m.add && m.add.length) ? ` Also serve with ${m.add.map(it => foodById(it.id).name + ' ' + it.g + ' g').join(', ')} (not counted in the macros).` : '';
   const st = S.settings, kind = m.type === 'snack' ? 'snack' : m.name.toLowerCase();
   const x = [];
@@ -1161,7 +1162,7 @@ function vPlan(){
        ${m.fast ? `<div class="ing"><span>${esc(m.fast.name)}${m.fast.q !== 1 ? ' ×' + m.fast.q : ''}</span><b>${m.fast.price ? money(m.fast.price) : 'eat out'}</b></div>` : ''}
        ${m.items.map(it => `<div class="ing"><span>${esc(foodById(it.id)?.name||'?')}</span><b>${qtyLabel(it)}</b></div>`).join('')}
        ${(m.drinks||[]).map(it => `<div class="ing"><span>${esc(foodById(it.id)?.name||'?')} <small>drink</small></span><b>${qtyLabel(it)}</b></div>`).join('')}
-       ${(m.add||[]).map(it => `<div class="ing add"><span>${esc(foodById(it.id)?.name||'?')} <small>add-on</small></span><b>${it.g} g</b></div>`).join('')}
+       ${(m.add||[]).map(it => `<div class="ing add"><span>${esc(foodById(it.id)?.name||'?')} <small>add-on</small></span><b>${amt(it.g)}</b></div>`).join('')}
        <div class="nums">P ${Math.round(m.tot.p)} · C ${Math.round(m.tot.c)} · F ${Math.round(m.tot.f)}</div>
        <div class="btns"><button class="s" data-act="swap" data-d="${di}" data-m="${mi}">Swap</button><button class="s" data-act="eatout" data-d="${di}" data-m="${mi}">Eat out</button>${m.fast ? '' : `<button class="s" data-act="mstyle" data-d="${di}" data-m="${mi}">Style: ${esc(styleLabel(m))}</button><button class="s" data-act="recipe" data-d="${di}" data-m="${mi}">${m.recipe ? 'View recipe' : 'Find a recipe'}</button><button class="s" data-act="savemeal" data-d="${di}" data-m="${mi}">Save meal</button>`}</div>`;
       });
@@ -1788,7 +1789,7 @@ ${st.pantry.length ? `- Pantry (sauces, spices, condiments I have): ${st.pantry.
 MEALS
 `;
   const blocks = menus.map(mn => `## Menu ${mn.di + 1}${S.plan.days > 1 ? ` (used on day${mn.days.length > 1 ? 's' : ''} ${mn.days.join(', ')})` : ''}\n` + mn.meals.map(({m, mi}) => {
-    const t = m.tot, ing = m.items.map(it => `${foodById(it.id)?.name || '?'} ${qtyLabel(it)}`).concat((m.add || []).map(it => `${foodById(it.id)?.name || '?'} ${it.g} g`), (m.drinks || []).map(it => `${foodById(it.id)?.name || '?'} ${it.g} ml`)).join('; ');
+    const t = m.tot, ing = m.items.map(it => `${foodById(it.id)?.name || '?'} ${qtyLabel(it)}`).concat((m.add || []).map(it => `${foodById(it.id)?.name || '?'} ${amt(it.g)}`), (m.drinks || []).map(it => `${foodById(it.id)?.name || '?'} ${it.g} ml`)).join('; ');
     return `[${mn.di + 1}.${mi + 1}] ${m.name} (${Math.round(t.k)} kcal, P ${Math.round(t.p)} g, C ${Math.round(t.c)} g, F ${Math.round(t.f)} g). Style: ${styleLabel(m)}.\n  Ingredients: ${ing}`;
   }).join('\n'));
   const parts = []; let cur = [], len = 0;
@@ -2026,7 +2027,7 @@ function foodListHtml(){
       fs.forEach(f => {
         const sp = f.sp[storeSel] && f.sp[storeSel].now;
         h += `<div class="frw"><div class="fr"><input type="checkbox" data-act="tick" data-id="${f.id}" ${f.on?'checked':''}>
-         <div class="nm">${esc(f.name)}<small>${f.k} kcal · P${f.p} C${f.c} F${f.f} /100g${f.avg!=null?` · learned from ${f.n} log${f.n===1?'':'s'}`:''}</small></div>
+         <div class="nm">${esc(f.name)}<small>${macroLine(f)}${f.avg!=null?` · learned from ${f.n} log${f.n===1?'':'s'}`:''}</small></div>
          <input type="number" step="0.01" inputmode="decimal" data-act="price" data-id="${f.id}" value="${basePrice(f).toFixed(2)}">
          <input type="number" step="0.01" inputmode="decimal" placeholder="—" data-act="sprice" data-id="${f.id}" value="${sp?sp:''}"></div>${f.on?allocRow(f):''}</div>`;
       });
@@ -2082,12 +2083,131 @@ function drinkLogModal(mid){
       <div class="row"><select id="dq_${i}" aria-label="Servings">${[0.5,1,1.5,2,3].map(v => `<option ${v === 1 ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="s" data-act="drlog" data-id="${f.id}" data-qi="${i}">Log it</button></div></div>`; }).join('') +
    `<div class="row" style="margin-top:12px"><button class="b" data-act="drnewlog">+ New drink</button><button class="g" data-act="mclose2">Cancel</button></div>`, true);
 }
+/* ----- weights, serving basis, AI easy add, food list export ----- */
+const OZ = 28.3495;
+const isOz = () => S.settings.fweight !== 'g';
+const r1d = x => Math.round(x * 10) / 10;
+const amt = g => isOz() ? r1d(g / OZ) + ' oz' : Math.round(g) + ' g';
+/* the amount a food's nutrition is quoted for: its own serving, one unit, 1 oz, or 100 g */
+function basisOf(f){
+  if(f.serv && f.serv.g > 0) return {g:f.serv.g, label:f.serv.label || 'serving', own:true};
+  if(/powder|whey/i.test(f.name)) return {g:30, label:'scoop', own:true};
+  if(f.mode === 'units' && f.unit) return {g:f.unit.g, label:f.unit.label};
+  return isOz() ? {g:OZ, label:'oz'} : {g:100, label:'100 g'};
+}
+function macroLine(f){
+  const b = basisOf(f), m = b.g / 100;
+  return `${Math.round(f.k * m)} kcal · P ${r1d(f.p * m)} C ${r1d(f.c * m)} F ${r1d(f.f * m)} per ${b.label === '100 g' || b.label === 'oz' ? b.label : b.label + ' (' + amt(b.g) + ')'}`;
+}
+let ai = {meal:'', cat:'protein', items:'', reply:'', found:[]};
+const aiCats = CAT_CHOICES;
+function aiPrompt(){
+  const meal = S.settings.meals.find(m => m.id === ai.meal) || S.settings.meals[0];
+  const cat = aiCats.find(c => c[0] === ai.cat);
+  return `I am adding foods to my meal planning app. These are ${cat[1].toLowerCase()} foods for ${meal ? meal.name.toLowerCase() : 'any meal'}:
+${ai.items.split(/[\n,]+/).map(x => x.trim()).filter(Boolean).map(x => '- ' + x).join('\n')}
+
+Reply with one line per food and nothing else, in exactly this format:
+FOOD | name | type | serving name | serving grams | kcal | protein g | carbs g | fat g | price CAD per kg
+
+Rules:
+- type is "weight" for whole or loose foods weighed on a scale: serving name "oz", serving grams 28.35.
+- type is "unit" for countable foods such as eggs or bread: serving name is the unit (egg, slice), serving grams is one unit.
+- type is "serving" for protein powder and packaged products: serving name (scoop, serving) and grams as on the label.
+- kcal, protein, carbs and fat are for that one serving, numbers only.
+- Meat, fish, grains and legumes are raw or dry weight unless I say otherwise.
+- Price is your estimate of a typical Ontario grocery price.`;
+}
+function aiModal(){
+  const ms = S.settings.meals; if(!ms.some(m => m.id === ai.meal)) ai.meal = (ms[0] || {}).id || '';
+  const chip = (act, v, l, on) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-v="${v}">${esc(l)}</button>`;
+  openModal(`<h3>AI easy add</h3>
+   <div class="subh" style="margin-top:0">1. Meal and type</div>
+   <div class="chips">${ms.map(m => chip('aimeal', m.id, m.name, ai.meal === m.id)).join('')}</div>
+   <div class="chips">${aiCats.map(([k, l]) => chip('aicat', k, l, ai.cat === k)).join('')}</div>
+   <div class="subh">2. What are they?</div>
+   <textarea id="ai_items" rows="3" style="width:100%" placeholder="One per line, e.g.&#10;Turkey sausage&#10;Vanilla whey (Kirkland)">${esc(ai.items)}</textarea>
+   <div class="row" style="margin-top:10px"><button class="b" style="flex:1" data-act="aigo" data-v="copy">Copy prompt</button><button class="g" data-act="aigo" data-v="c">Claude</button><button class="g" data-act="aigo" data-v="t">ChatGPT</button></div>
+   <div class="subh">3. Paste the reply</div>
+   <textarea id="ai_reply" rows="4" style="width:100%" placeholder="FOOD | ...">${esc(ai.reply)}</textarea>
+   <div class="row" style="margin-top:10px"><button class="b" style="flex:1" data-act="aicheck">Check reply</button><button class="g" data-act="mclose2">Close</button></div>
+   <div id="ai_out"></div>`, true);
+}
+function aiParse(txt){
+  const out = [], num = x => { const m = String(x).replace(',', '.').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+  txt.split('\n').forEach(line => {
+    const c = line.replace(/[*`]/g, '').split('|').map(x => x.trim()).filter((x, i, a) => !(x === '' && (i === 0 || i === a.length - 1)));
+    const at = c.findIndex(x => /^[-\d.\s]*FOOD$/i.test(x)); if(at < 0) return;
+    const [name, type, label, ...n] = c.slice(at + 1), [g, k, pr, cb, ft, price] = n.map(num);
+    if(!name || !(g > 0) || [k, pr, cb, ft].some(v => !(v >= 0))) return;
+    const per = v => Math.round(v * 100 / g * 10) / 10;
+    const x = {name, type:/unit/i.test(type) ? 'unit' : /serv/i.test(type) ? 'serving' : 'weight', label:label || 'serving', g, k:Math.round(k * 100 / g), p:per(pr), c:per(cb), f:per(ft), price:price > 0 ? price : null};
+    const est = 4 * pr + 4 * cb + 9 * ft;
+    x.warn = x.p + x.c + x.f > 101 || x.k > 905 ? 'Numbers are impossible for this serving size' : Math.abs(est - k) > Math.max(25, k * .3) ? 'Calories do not match the macros, check the label' : '';
+    x.bad = x.p + x.c + x.f > 101 || x.k > 905;
+    out.push(x);
+  });
+  return out;
+}
+const aiMatch = n => S.foods.find(f => !f.drink && f.name.toLowerCase() === n.toLowerCase());
+function aiPreview(){
+  const el = $('#ai_out'); if(!el) return;
+  ai.found = aiParse(ai.reply);
+  const ok = ai.found.filter(x => !x.bad);
+  el.innerHTML = !ai.found.length ? '<div class="warn">No foods found. Each line needs to start with FOOD | and keep all the columns.</div>' :
+    ai.found.map(x => `<div class="lge"><span><b>${esc(x.name)}</b> ${aiMatch(x.name) ? '<span class="tag">updates</span>' : '<span class="tag">new</span>'}<small>${Math.round(x.k * x.g / 100)} kcal · P ${r1d(x.p * x.g / 100)} C ${r1d(x.c * x.g / 100)} F ${r1d(x.f * x.g / 100)} per ${esc(x.label)} (${r1d(x.g)} g)</small>${x.warn ? `<small style="color:var(--warn)">${x.warn}${x.bad ? '. Skipped.' : ''}</small>` : ''}</span></div>`).join('') +
+    (ok.length ? `<div class="row" style="margin-top:10px"><button class="b" style="flex:1" data-act="aisave">Save ${ok.length} food${ok.length === 1 ? '' : 's'}</button></div>` : '');
+  el.scrollIntoView({block:'nearest'});
+}
+function aiSave(){
+  const meal = S.settings.meals.find(m => m.id === ai.meal), kind = meal ? kindOf(meal) : null;
+  const ok = ai.found.filter(x => !x.bad);
+  ok.forEach(x => {
+    const ex = aiMatch(x.name);
+    const f = ex || {id:uid(), name:x.name, cat:ai.cat === 'fruit' ? 'veg' : ai.cat, fruit:ai.cat === 'fruit', price:x.price || 8, maxg:x.type === 'serving' && /powder|whey|scoop/i.test(x.name + x.label) ? 60 : null, avg:null, n:0, sp:{}, use:null, kinds:kind, mode:'flex'};
+    Object.assign(f, {k:x.k, p:x.p, c:x.c, f:x.f, on:true});
+    delete f.serv;
+    if(x.type === 'serving') f.serv = {g:x.g, label:x.label};
+    if(x.type === 'unit'){ f.mode = 'units'; f.unit = {min:1, max:3, ...(f.unit || {}), g:x.g, label:x.label, plural:plural(x.label)}; }
+    else if(f.mode === 'units') f.mode = 'flex';
+    if(ex){ if(f.kinds && kind && !f.kinds.includes(kind)) f.kinds += kind; if(f.use && meal) f.use[meal.id] = true; }
+    else S.foods.push(f);
+  });
+  save(); ai.items = ''; ai.reply = ''; ai.found = []; closeModal(); render(); toast(`Saved ${ok.length} food${ok.length === 1 ? '' : 's'}`);
+}
+function foodListText(){
+  const st = S.settings, c = cookS(), mine = S.foods.filter(f => f.on && !isAvoided(f));
+  const catName = f => f.drink ? 'drink' : isFruit(f) ? 'fruit' : f.cat === 'veg' ? 'vegetable' : f.cat;
+  const line = f => {
+    const tags = [catName(f), f.mode === 'units' && f.unit && !f.drink ? 'whole units only' : '', f.mode === 'addon' ? 'add-on or condiment' : '', f.perDay ? f.perDay + ' times a day' : '', st.meals.filter(m => (m.must || []).includes(f.id)).map(m => 'always in ' + m.name).join(', ')].filter(Boolean).join('; ');
+    return `- ${f.name} [${tags}]${f.drink ? '' : ': ' + macroLine(f)}`;
+  };
+  const blocks = st.meals.map(m => { const fs = mine.filter(f => allowed(f, m)); return `${m.name.toUpperCase()}\n${fs.length ? fs.map(line).join('\n') : '- nothing chosen'}`; }).join('\n\n');
+  return `Give me meal recipes using the foods I have chosen below. Only use a food in the meals it is listed under.
+
+Daily target: ${st.kcal} kcal, ${st.pPct}% protein, ${st.cPct}% carbs, ${st.fPct}% fat, over ${st.meals.length} meals.
+Weights in ${isOz() ? 'ounces' : 'grams'}.${(st.avoid || []).length ? '\nNever use (allergy or avoid): ' + st.avoid.join(', ') + '.' : ''}${(c.equip || []).length ? '\nMy equipment: ' + c.equip.join(', ') + '.' : ''}
+
+${blocks}`;
+}
+function exportModal(){
+  openModal(`<h3>My food list</h3><div class="mut" style="margin-bottom:8px">Your ticked foods by meal, with targets and avoid list. Paste it into any AI.</div>
+   <textarea id="fx_text" rows="12" readonly style="width:100%;font-size:12px">${esc(foodListText())}</textarea>
+   <div class="row" style="margin-top:10px"><button class="b" style="flex:1" data-act="fxgo" data-v="copy">Copy list</button><button class="g" data-act="fxgo" data-v="c">Claude</button><button class="g" data-act="fxgo" data-v="t">ChatGPT</button><button class="g" data-act="mclose2">Close</button></div>`, true);
+}
+function sendText(dest, t){
+  if(dest === 'copy'){ navigator.clipboard.writeText(t).then(() => toast('Copied')).catch(() => toast('Could not copy. Select the text and copy it.')); return; }
+  window.open((dest === 'c' ? 'https://claude.ai/new?q=' : 'https://chatgpt.com/?q=') + encodeURIComponent(t), '_blank', 'noopener');
+}
+
 function vFoodList(){
   const st = S.settings;
   if(!storeSel || !st.stores.includes(storeSel)) storeSel = st.primary;
   return `<div class="card">${foodBar('Search foods', true)}
    <div class="fsum"><span>${S.foods.filter(f => f.on && !f.drink).length} of ${S.foods.filter(f => !f.drink).length} ticked</span><label>Prices at <select data-act="pstore">${st.stores.map(x => `<option ${x===storeSel?'selected':''}>${esc(x)}</option>`).join('')}</select></label></div>
    ${foodMeal !== 'all' ? `<div class="fhint">Showing only what you ticked for ${MEAL_FILTERS.find(x => x[0] === foodMeal)[1].toLowerCase()}. Switch to All to add more.</div>` : ''}
+   <div class="row" style="margin:10px 0"><button class="b" style="flex:1" data-act="aiopen">✦ AI easy add</button><button class="g" data-act="fxopen">Copy food list</button></div>
+   ${seg([['oz','Ounces'],['g','Grams']], isOz() ? 'oz' : 'g', 'fweight')}
    <div id="food_list">${foodListHtml()}</div>
    <div class="row" style="margin-top:14px"><button class="g" data-act="addfood">+ Add food</button></div></div>
    <div class="mut" style="padding:0 4px">Nutrition values are approximate starters. Check them against the Canadian Nutrient File or package labels and edit as needed.</div>`;
@@ -2546,7 +2666,7 @@ function saveMealModal(di, mi){
   saveCtx = {di, mi};
   const nm = m.cname || m.items.slice(0, 2).map(it => cleanName((foodById(it.id)||{name:'?'}).name)).join(' & ');
   openModal(`<h3>Save this meal</h3>
-   <div class="mut">${m.items.map(it => `${esc(cleanName((foodById(it.id)||{name:'?'}).name))} ${it.g} g`).join(', ')}</div>
+   <div class="mut">${m.items.map(it => `${esc(cleanName((foodById(it.id)||{name:'?'}).name))} ${amt(it.g)}`).join(', ')}</div>
    <label class="f" style="margin-top:10px">Name<input id="sm_name" value="${esc(nm)}"></label>
    <div class="mut" style="margin:10px 0 2px;font-weight:600">Offer it as</div>
    <div class="chips">${[['b','Breakfast'],['m','Lunch / dinner'],['s','Snack']].map(([k,l]) => `<label class="chip ${k===kind?'on':''}" style="cursor:pointer"><input type="checkbox" class="sm_kind" value="${k}" ${k===kind?'checked':''}> ${l}</label>`).join('')}</div>
@@ -2656,8 +2776,9 @@ function addFoodModal(){
    <label class="f">Name<input id="nf_name"></label>
    <div class="grid2" style="margin-top:10px"><label class="f">Category<select id="nf_cat">${CAT_CHOICES.map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
    <label class="f">$ per kg<input id="nf_price" type="number" step="0.01" value="8"></label></div>
-   <div class="mut" style="margin:10px 0 4px">Nutrition per 100 g (as bought: raw or dry)</div>
-   <div class="grid" style="grid-template-columns:repeat(4,1fr)"><label class="f">kcal<input id="nf_k" type="number"></label><label class="f">Protein<input id="nf_p" type="number"></label><label class="f">Carbs<input id="nf_c" type="number"></label><label class="f">Fat<input id="nf_f" type="number"></label></div>
+   <label class="f" style="margin-top:10px">Nutrition below is for<select id="nf_basis"><option value="oz" ${isOz() ? 'selected' : ''}>1 oz (whole foods)</option><option value="serv">1 serving (powder, packaged)</option><option value="100" ${isOz() ? '' : 'selected'}>100 g</option></select></label>
+   <label class="f" style="margin-top:8px">Serving size in grams (serving only)<input id="nf_sg" type="number" inputmode="decimal" placeholder="30"></label>
+   <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px"><label class="f">kcal<input id="nf_k" type="number"></label><label class="f">Protein<input id="nf_p" type="number"></label><label class="f">Carbs<input id="nf_c" type="number"></label><label class="f">Fat<input id="nf_f" type="number"></label></div>
    <div class="row" style="margin-top:14px"><button class="b" style="flex:1" data-act="nfsave">Add</button><button class="g" data-act="mclose">Cancel</button></div>`);
 }
 
@@ -2991,13 +3112,25 @@ document.addEventListener('click', async e => {
     case 'logmodal': logModal(); break;
     case 'lgsave': logSave(); break;
     case 'addfood': addFoodModal(); break;
+    case 'aiopen': aiModal(); break;
+    case 'aimeal': ai.meal = el.dataset.v; aiModal(); break;
+    case 'aicat': ai.cat = el.dataset.v; aiModal(); break;
+    case 'aigo': if(!ai.items.trim()){ toast('List at least one food'); break; } sendText(el.dataset.v, aiPrompt()); break;
+    case 'aicheck': aiPreview(); break;
+    case 'aisave': aiSave(); break;
+    case 'fxopen': exportModal(); break;
+    case 'fxgo': sendText(el.dataset.v, foodListText()); break;
+    case 'fweight': S.settings.fweight = el.dataset.v; save(); render(); break;
     case 'scan': stopScan(); scanModal(); break;
     case 'scancode': { const c = ($('#scan_code') || {}).value || ''; stopScan(); lookupCode(c); break; }
     case 'scansave': scanSave(el.dataset.code); break;
     case 'nfsave': {
       const name = $('#nf_name').value.trim(); if(!name){ toast('Name needed'); break; }
       const sel = $('#nf_cat').value, cat = sel === 'fruit' ? 'veg' : sel, nv = id => parseFloat($('#'+id).value) || 0;
-      S.foods.push({id:uid(), name, cat, fruit: sel === 'fruit', k:nv('nf_k'), p:nv('nf_p'), c:nv('nf_c'), f:nv('nf_f'), price:nv('nf_price')||5, maxg:null, avg:null, n:0, sp:{}, on:true, kinds:null, use:null});
+      const basis = $('#nf_basis').value, g = basis === 'oz' ? OZ : basis === '100' ? 100 : nv('nf_sg');
+      if(!(g > 0)){ toast('Enter the serving size in grams'); break; }
+      const per = id => Math.round(nv(id) * 1000 / g) / 10;
+      S.foods.push({id:uid(), name, cat, fruit: sel === 'fruit', k:per('nf_k'), p:per('nf_p'), c:per('nf_c'), f:per('nf_f'), price:nv('nf_price')||5, maxg:null, avg:null, n:0, sp:{}, on:true, kinds:null, use:null, ...(basis === 'serv' ? {serv:{g, label:'serving'}} : {})});
       save(); closeModal(); render(); break; }
     case 'copyscript': try{ await navigator.clipboard.writeText(SCRIPT); toast('Copied'); }catch(err){ toast('Select and copy the text'); } break;
     case 'sendhist': {
@@ -3081,6 +3214,8 @@ document.addEventListener('click', e => {
   $('#wtip').textContent = `${shortD(p.e.d)}: weighed ${w1(p.e.v)}, trend ${w1(p.t)} ${wu()}`;
 });
 document.addEventListener('input', e => {
+  if(e.target.id === 'ai_items') ai.items = e.target.value;
+  if(e.target.id === 'ai_reply') ai.reply = e.target.value;
   if(e.target.id === 'rc_note'){ rc.note = e.target.value; }
   if(e.target.id === 'home_txt') onHomeInput(e.target.value);
   if(e.target.id === 'sl_q') onLocInput(e.target.value);
